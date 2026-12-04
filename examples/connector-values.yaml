@@ -1,0 +1,113 @@
+# Example: install a Trino connector plugin from your own image (connectors/example/) as an init container, a
+# helper that runs in each Trino pod before Trino starts and copies the plugin into the folder Trino loads it
+# from. To use it, build and push the image (templates/build-connector-image.yaml), copy these settings into
+# values.yaml with your image's tag, and add a catalog for the connector under trino.catalogs.
+#
+# The image is private if your repo is, so the cluster needs a login to pull it: a "pull secret". Create one
+# with a GitHub personal access token (classic) that has the read:packages scope; it asks for the token without
+# showing it:
+#   read -rs TOKEN && kubectl create secret docker-registry ghcr-pull -n <namespace> \
+#     --docker-server=ghcr.io --docker-username=<your-github-user> --docker-password="$TOKEN"
+#
+# Simpler, if your cluster can reach the internet: skip the image, and have the init container download the
+# plugin instead, pinned by its sha256 so a changed file stops the pod from starting. Replace the image line
+# in install-openapi-connector below with:
+#   image: alpine:3.24.2
+#   command:
+#     - sh
+#     - -euc
+#     - |
+#       wget -qO /tmp/plugin.zip https://github.com/nineinchnick/trino-openapi/releases/download/v2.1/trino-openapi-2.1.zip
+#       echo "a2b27bffde6f9f1416d30daa0ae8d5baecb2490bf08f86711dcc99af35936b85  /tmp/plugin.zip" | sha256sum -c -
+#       unzip -jq /tmp/plugin.zip -d /target
+#
+# Helm replaces lists rather than merging them. So the coordinator's lists below repeat the entries from the
+# Metrino chart's own values.yaml (marked "From the chart"), which run Metabase's group sync. Leaving them out
+# quietly breaks who-can-see-what. Keep them in step when you upgrade Metrino; `just test` and the check
+# workflow tell you when they differ.
+trino:
+  imagePullSecrets:
+    - name: ghcr-pull
+  initContainers:
+    coordinator:
+      # From the chart: Metabase's group sync.
+      - name: metabase-sync
+        image: '{{ printf "%s/%s:%s" .Values.identityImage.registry .Values.identityImage.repository (required "trino.identityImage.tag is required (CI sets it)" .Values.identityImage.tag) }}'
+        command: ["metabase-sync"]
+        restartPolicy: Always
+        env:
+          # The Metabase Service (metabase-service.yaml), port 80. The chart's helper works here: it only uses .Release.
+          - name: METABASE_URL
+            value: '{{ include "metrino.metabase.url" . }}'
+          # Read on every sync from the metabase-api-key volume below. Until the Secret exists, the sync keeps the
+          # empty group file it writes at startup, so Trino starts with no groups.
+          - name: METABASE_KEY_FILE
+            value: /etc/metabase-api-key/api-key
+          - name: GROUP_FILE
+            value: /groups/group.txt
+          - name: SYNC_INTERVAL
+            value: "30s"
+        startupProbe:
+          exec:
+            command: ["test", "-f", "/groups/group.txt"]
+          periodSeconds: 2
+          failureThreshold: 30
+        volumeMounts:
+          - name: trino-groups
+            mountPath: /groups
+          - name: metabase-api-key
+            mountPath: /etc/metabase-api-key
+            readOnly: true
+        securityContext:
+          # The image's nobody user. Given as a number so Kubernetes can check runAsNonRoot.
+          runAsNonRoot: true
+          runAsUser: 65534
+          runAsGroup: 65534
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+      - &install-connector
+        name: install-openapi-connector
+        # Your image, from templates/build-connector-image.yaml: ghcr.io/<owner>/<folder name>:<commit>.
+        image: ghcr.io/your-github-user/example:abc1234
+        volumeMounts:
+          - name: openapi-plugin
+            mountPath: /target
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          runAsGroup: 65534
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+    worker:
+      - *install-connector
+  coordinator:
+    additionalVolumes:
+      # From the chart.
+      - name: trino-groups
+        emptyDir: {}
+      # From the chart.
+      - name: metabase-api-key
+        secret:
+          secretName: metabase-api-key
+          optional: true
+      - name: openapi-plugin
+        emptyDir: {}
+    additionalVolumeMounts:
+      # From the chart.
+      - name: trino-groups
+        mountPath: /etc/trino-groups
+        readOnly: true
+      - name: openapi-plugin
+        mountPath: /usr/lib/trino/plugin/openapi
+        readOnly: true
+  # Workers don't run the group sync, so these lists only need the plugin.
+  worker:
+    additionalVolumes:
+      - name: openapi-plugin
+        emptyDir: {}
+    additionalVolumeMounts:
+      - name: openapi-plugin
+        mountPath: /usr/lib/trino/plugin/openapi
+        readOnly: true

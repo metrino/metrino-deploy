@@ -1,0 +1,56 @@
+# Builds the connector images in connectors/ and pushes them to GitHub's container registry, as
+# ghcr.io/<your user or organization>/<folder name>:<short commit>. See connectors/example/Dockerfile for what
+# a connector image is, and examples/connector-values.yaml for how Trino uses one.
+#
+# This file is kept out of .github/workflows/ on purpose, so GitHub never runs it: most deployments don't need
+# a connector image. To use it:
+#   1. Move it to .github/workflows/build-connector-image.yaml.
+#   2. Run it from the Actions tab ("Build connector images", then "Run workflow"). To build automatically
+#      when a connector changes instead, add this under "on:":
+#        push:
+#          branches: [main]
+#          paths: ["connectors/**"]
+#   3. Packages pushed from a private repo are private, so the cluster needs a pull secret to download them.
+#      Create one with a GitHub personal access token (classic) with the read:packages scope; it asks for the
+#      token without showing it:
+#        read -rs TOKEN && kubectl create secret docker-registry ghcr-pull -n <namespace> \
+#          --docker-server=ghcr.io --docker-username=<your-github-user> --docker-password="$TOKEN"
+#      and list it under trino.imagePullSecrets in values.yaml, as examples/connector-values.yaml does.
+#   4. Put the tag this workflow prints into your values (examples/connector-values.yaml shows where), and run
+#      the Deploy workflow.
+name: Build connector images
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push each folder in connectors/
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # Image names must be lowercase.
+          owner=$(tr '[:upper:]' '[:lower:]' <<< "$OWNER")
+          tag=$(git rev-parse --short HEAD)
+          for dir in connectors/*/; do
+            name=$(basename "$dir")
+            image="ghcr.io/$owner/$name:$tag"
+            docker buildx build --push -t "$image" "$dir"
+            echo "Pushed $image" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
