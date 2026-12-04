@@ -74,3 +74,180 @@ installed_names() {
     echo "$release $namespace"
   fi
 }
+
+# The template repo's top folder, so the functions below find deploy/ wherever they're run from.
+INSTALL_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+# check_tools: a line for each tool install.sh needs, with where to get the missing ones. gh is optional.
+# Fails if a required tool is missing. Sets GH_USER when gh is installed and signed in.
+check_tools() {
+  local missing=0 tool
+  GH_USER=
+  echo "Checking tools..."
+  for tool in kubectl helm openssl htpasswd; do
+    if command -v "$tool" >/dev/null; then
+      echo "  ✓ $tool"
+      continue
+    fi
+    missing=1
+    case $tool in
+      kubectl) echo "  ✗ kubectl: install it from https://kubernetes.io/docs/tasks/tools/" ;;
+      helm) echo "  ✗ helm: install it from https://helm.sh/docs/intro/install/" ;;
+      openssl) echo "  ✗ openssl: install it with your package manager (https://www.openssl.org/)" ;;
+      htpasswd) echo "  ✗ htpasswd: it's in the apache2-utils package on Debian/Ubuntu and httpd-tools on Fedora/RHEL" ;;
+    esac
+  done
+  if ! command -v gh >/dev/null; then
+    echo "  - gh isn't installed. It's optional: with it, this script stores the Deploy workflow's login in"
+    echo "    GitHub for you (https://cli.github.com)."
+  elif GH_USER=$(gh api user --jq .login 2>/dev/null) && [ -n "$GH_USER" ]; then
+    echo "  ✓ gh (signed in as $GH_USER)"
+  else
+    GH_USER=
+    echo "  - gh isn't signed in (run: gh auth login). It's optional: signed in, this script stores the Deploy"
+    echo "    workflow's login in GitHub for you."
+  fi
+  if [ "$missing" = 1 ]; then
+    echo "Install the missing tools, then run this again."
+    return 1
+  fi
+}
+
+# show_cluster: shows which cluster kubectl is connected to. Fails, pointing at the docs, when it can't connect.
+show_cluster() {
+  local version
+  echo "Checking your cluster..."
+  version=$(kubectl version --request-timeout=20s 2>/dev/null | sed -n 's/^Server Version: //p') || version=
+  if [ -z "$version" ]; then
+    echo "  kubectl can't connect to a cluster. You need a kubeconfig file for your cluster first:"
+    echo "    $DOCS_URL#getting-a-kubeconfig"
+    return 1
+  fi
+  echo "  Context:  $(kubectl config current-context)"
+  echo "  Address:  $(kubectl config view --minify -o 'jsonpath={.clusters[0].cluster.server}')"
+  echo "  Version:  $version"
+  echo "  GitHub's runners must be able to reach this address for the Deploy workflow to work."
+}
+
+# secret_exists NS NAME
+secret_exists() {
+  kubectl get secret "$2" -n "$1" >/dev/null 2>&1
+}
+
+# create_trino_secrets NS APP: Trino's passwords, the secret its nodes share, and its HTTPS certificate, the same
+# as the Manual installation steps in the docs. Skips any that already exist. The passwords go to kubectl in
+# files, never as arguments, and the files are removed when it's done. Runs in a subshell for that cleanup.
+create_trino_secrets() (
+  set -euo pipefail
+  local ns=$1 app=$2 dir host
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+
+  if secret_exists "$ns" trino-password; then
+    echo "  ✓ trino-password (already exists)"
+  else
+    printf '%s' "$(openssl rand -base64 24)" > "$dir/metabase"
+    printf '%s' "$(openssl rand -base64 24)" > "$dir/prometheus"
+    htpasswd -i -B -C 10 -c "$dir/password.db" metabase < "$dir/metabase" 2>/dev/null
+    htpasswd -i -B -C 10 "$dir/password.db" prometheus < "$dir/prometheus" 2>/dev/null
+    kubectl create secret generic trino-password -n "$ns" --from-file=metabase="$dir/metabase" \
+      --from-file=prometheus="$dir/prometheus" --from-file=password.db="$dir/password.db" >/dev/null
+    echo "  ✓ trino-password"
+  fi
+
+  if secret_exists "$ns" trino-internal-secret; then
+    echo "  ✓ trino-internal-secret (already exists)"
+  else
+    printf '%s' "$(openssl rand -base64 24)" > "$dir/shared"
+    kubectl create secret generic trino-internal-secret -n "$ns" \
+      --from-file=INTERNAL_SHARED_SECRET="$dir/shared" >/dev/null
+    echo "  ✓ trino-internal-secret"
+  fi
+
+  if secret_exists "$ns" trino-tls; then
+    echo "  ✓ trino-tls (already exists)"
+  else
+    host=$(trino_host "$app")
+    openssl req -x509 -newkey rsa:2048 -nodes -days 825 -subj "/CN=trino" \
+      -addext "subjectAltName=DNS:$host,DNS:$host.$ns,DNS:$host.$ns.svc,DNS:$host.$ns.svc.cluster.local,DNS:localhost" \
+      -keyout "$dir/trino.key" -out "$dir/trino.crt" 2>/dev/null
+    cat "$dir/trino.key" "$dir/trino.crt" > "$dir/trino.pem"
+    kubectl create secret generic trino-tls -n "$ns" --from-file=trino.pem="$dir/trino.pem" \
+      --from-file=trino.crt="$dir/trino.crt" >/dev/null
+    echo "  ✓ trino-tls (valid for 825 days)"
+  fi
+)
+
+# create_web_secret NS CLIENT_ID: the web frontend's Google sign-in Secret. Reads the client secret from stdin,
+# so it never appears in an argument. Skips it if it already exists.
+create_web_secret() (
+  set -euo pipefail
+  local ns=$1 client_id=$2 dir
+  if secret_exists "$ns" web-oauth2-proxy; then
+    echo "  ✓ web-oauth2-proxy (already exists)"
+    return 0
+  fi
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  printf '%s' "$(openssl rand -base64 32 | tr -- '+/' '-_')" > "$dir/cookie"
+  kubectl create secret generic web-oauth2-proxy -n "$ns" --from-literal=client-id="$client_id" \
+    --from-file=client-secret=/dev/stdin --from-file=cookie-secret="$dir/cookie" >/dev/null
+  echo "  ✓ web-oauth2-proxy"
+)
+
+# create_ci_access NS: the Deploy workflow's account (deploy/ci-access.yaml), in namespace NS.
+create_ci_access() {
+  local ns=$1
+  sed -E "s/^([[:space:]]*namespace:).*/\\1 $ns/" "$INSTALL_ROOT/deploy/ci-access.yaml" | kubectl apply -f - >/dev/null
+  echo "  ✓ github-deployer"
+}
+
+# ci_kubeconfig NS: prints a kubeconfig for the github-deployer account: the cluster's address and certificate
+# authority from your current kubeconfig, and the account's token. Nothing else from your kubeconfig is
+# copied, so it works without your cloud provider's login tools. Waits up to 30 seconds for Kubernetes to fill
+# in the token.
+ci_kubeconfig() {
+  local ns=$1 server ca token='' tries=${CI_TOKEN_TRIES:-30} i
+  server=$(kubectl config view --minify --flatten -o 'jsonpath={.clusters[0].cluster.server}')
+  ca=$(kubectl config view --minify --flatten -o 'jsonpath={.clusters[0].cluster.certificate-authority-data}')
+  for ((i = 1; i <= tries; i++)); do
+    token=$(kubectl get secret github-deployer-token -n "$ns" -o 'jsonpath={.data.token}' 2>/dev/null) || token=
+    [ -n "$token" ] && break
+    [ "$i" -lt "$tries" ] && sleep 1
+  done
+  if [ -z "$token" ]; then
+    echo "The github-deployer token wasn't created after 30 seconds. Check it with:" >&2
+    echo "  kubectl describe secret github-deployer-token -n $ns" >&2
+    return 1
+  fi
+  token=$(base64 -d <<< "$token")
+  cat <<KUBECONFIG
+apiVersion: v1
+kind: Config
+clusters:
+  - name: metrino
+    cluster:
+      server: $server
+KUBECONFIG
+  if [ -n "$ca" ]; then
+    echo "      certificate-authority-data: $ca"
+  fi
+  cat <<KUBECONFIG
+users:
+  - name: github-deployer
+    user:
+      token: $token
+contexts:
+  - name: github-deployer
+    context:
+      cluster: metrino
+      user: github-deployer
+      namespace: $ns
+current-context: github-deployer
+KUBECONFIG
+}
+
+# store_kubeconfig_secret FILE: saves FILE as the KUBECONFIG secret in this GitHub repo.
+store_kubeconfig_secret() {
+  gh secret set KUBECONFIG < "$1" >/dev/null
+}
