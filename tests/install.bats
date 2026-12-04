@@ -9,7 +9,7 @@ setup() {
   mkdir -p "$REPO/.github/workflows"
   cp -r "$BATS_TEST_DIRNAME/../install.sh" "$BATS_TEST_DIRNAME/../scripts" "$BATS_TEST_DIRNAME/../deploy" \
     "$BATS_TEST_DIRNAME/../values.yaml" "$REPO/"
-  cp "$BATS_TEST_DIRNAME/fixtures/deploy-workflow.yaml" "$REPO/.github/workflows/deploy.yaml"
+  cp "$BATS_TEST_DIRNAME/../.github/workflows/deploy.yaml" "$REPO/.github/workflows/deploy.yaml"
   WORKFLOW=$REPO/.github/workflows/deploy.yaml
   VALUES=$REPO/values.yaml
   use_stubs

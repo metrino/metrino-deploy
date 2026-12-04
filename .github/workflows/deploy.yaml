@@ -1,0 +1,107 @@
+# Deploys Metrino to your cluster with your values.yaml and rules/rules.rego. Run it from your repo's Actions
+# tab: choose "Deploy", then "Run workflow". It only runs when someone starts it, so merging a change doesn't
+# deploy it until you're ready.
+#
+# To deploy automatically on every push to main instead, once you're comfortable with what a change does, add
+# this under "on:":
+#   push:
+#     branches: [main]
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+# install.sh fills in the app name and namespace when you run it, and they mark this repo as installed.
+# To change them by hand, edit the values between the quotes, and keep the "# install.sh: ..." comments,
+# which install.sh and the justfile use to find these lines. Changing them later installs a second copy of
+# Metrino rather than renaming the first.
+env:
+  RELEASE_NAME: ""  # install.sh: release-name
+  NAMESPACE: ""  # install.sh: namespace
+  # The Metrino version to deploy. To upgrade, change it to a newer version from
+  # https://github.com/metrino/metrino/pkgs/container/metrino%2Fcharts%2Fmetrino and run this workflow.
+  METRINO_VERSION: "0.1.0"  # install.sh: metrino-version
+
+# One deploy at a time. A second run waits for the first instead of cancelling it partway.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Required reviewers before each deploy: create a "production" environment in Settings > Environments, add
+    # reviewers to it, and uncomment the next line. Environment protection rules need a paid GitHub plan (Pro,
+    # Team or Enterprise) for a private repo.
+    # environment: production
+    steps:
+      - name: Check that install.sh has run
+        env:
+          HAS_KUBECONFIG: ${{ secrets.KUBECONFIG != '' }}
+        run: |
+          missing=()
+          [ -n "$RELEASE_NAME" ] || missing+=("RELEASE_NAME in .github/workflows/deploy.yaml")
+          [ -n "$NAMESPACE" ] || missing+=("NAMESPACE in .github/workflows/deploy.yaml")
+          [ "$HAS_KUBECONFIG" = true ] || missing+=("the KUBECONFIG secret (Settings > Secrets and variables > Actions)")
+          if [ ${#missing[@]} -gt 0 ]; then
+            for item in "${missing[@]}"; do
+              echo "::error::$item isn't set. Run ./install.sh first (see README.md), and commit and push what it changes."
+            done
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+
+      # How this workflow logs in to the cluster: a kubeconfig for the github-deployer account that install.sh
+      # created (deploy/ci-access.yaml), which can change only Metrino's namespace. Its token doesn't expire,
+      # so anyone who gets the KUBECONFIG secret can change that namespace and read its Secrets until the token
+      # is deleted.
+      #
+      # Once you know your cloud provider, move to its passwordless login (OIDC), where GitHub proves to the
+      # provider which repo and workflow is asking, and no long-lived token is stored anywhere. Each needs
+      # "id-token: write" under permissions above, and a role or identity on the provider's side that trusts
+      # this repo:
+      #   - AWS (EKS): aws-actions/configure-aws-credentials with an IAM role, then
+      #     `aws eks update-kubeconfig --name <cluster> --region <region>`.
+      #     https://github.com/aws-actions/configure-aws-credentials
+      #   - Google Cloud (GKE): google-github-actions/auth with Workload Identity Federation, then
+      #     google-github-actions/get-gke-credentials.
+      #     https://github.com/google-github-actions/auth
+      #   - Azure (AKS): azure/login with a federated credential, then azure/aks-set-context.
+      #     https://github.com/Azure/login
+      # Give that identity the same "edit" rights in Metrino's namespace only. Then replace this step with
+      # those, and delete the KUBECONFIG secret and the github-deployer account
+      # (kubectl delete -f deploy/ci-access.yaml -n <namespace>).
+      #
+      # If your cluster's API isn't reachable from the internet, GitHub's runners can't deploy to it at all.
+      # Run a self-hosted runner inside your network instead and set runs-on above to its label:
+      # https://docs.github.com/actions/hosting-your-own-runners
+      - name: Log in to the cluster
+        env:
+          KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG }}
+        run: |
+          umask 077
+          printf '%s\n' "$KUBECONFIG_CONTENT" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Check that the cluster is reachable
+        run: scripts/require-reachable.sh
+
+      # No --atomic: if a first install fails, it stays in the cluster so you can see what went wrong
+      # (kubectl get pods -n <namespace>).
+      - name: Deploy
+        run: |
+          helm upgrade --install "$RELEASE_NAME" oci://ghcr.io/metrino/metrino/charts/metrino \
+            --version "$METRINO_VERSION" -n "$NAMESPACE" -f values.yaml \
+            --set-file accessPolicy.rules=rules/rules.rego --wait --timeout 10m
+
+      - name: Remove the kubeconfig
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kubeconfig"
