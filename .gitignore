@@ -1,0 +1,11 @@
+# Never commit cluster credentials, keys, certificates or password files.
+*.kubeconfig
+kubeconfig*
+*.key
+*.pem
+*.crt
+password.db
+.env
+
+# Test tools fetched by tests/run.sh, and charts pulled by `just`.
+.cache/

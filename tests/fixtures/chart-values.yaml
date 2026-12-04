@@ -1,0 +1,10 @@
+# A cut-down copy of the chart's values.yaml, with the lists the check compares.
+trino:
+  coordinator:
+    additionalVolumes:
+      - name: trino-groups
+        emptyDir: {}
+      - name: metabase-api-key
+        secret:
+          secretName: metabase-api-key
+          optional: true

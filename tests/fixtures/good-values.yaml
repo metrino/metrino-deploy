@@ -1,0 +1,12 @@
+trino:
+  coordinator:
+    additionalVolumes:
+      - emptyDir: {}
+        name: trino-groups
+      # Same entry, keys in a different order.
+      - secret:
+          optional: true
+          secretName: metabase-api-key
+        name: metabase-api-key
+      - name: my-plugin
+        emptyDir: {}

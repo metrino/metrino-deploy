@@ -1,0 +1,7 @@
+trino:
+  coordinator:
+    additionalVolumes:
+      - name: trino-groups
+        emptyDir: {}
+      - name: my-plugin
+        emptyDir: {}
