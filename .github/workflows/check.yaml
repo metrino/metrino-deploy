@@ -1,6 +1,7 @@
 # Checks every pull request and push, without touching your cluster: no secrets, so it's safe for pull requests
 # from anyone. The same checks run on your machine with `just test`.
-#   - values.yaml and examples/ repeat the chart's entries in the lists Helm can't merge
+#   - values.yaml and examples/ have no empty sections, and repeat the chart's entries in the lists Helm can't
+#     merge
 #   - the chart renders with values.yaml and rules/rules.rego
 #   - rules/rules_test.rego passes against the access policy of the Metrino version you deploy
 name: Check

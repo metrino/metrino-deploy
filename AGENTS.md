@@ -47,6 +47,7 @@ workflow.
 | `.github/workflows/check.yaml` | Checks on every pull request and push. Needs no cluster access. |
 | `justfile` | Shortcuts: `just test`, `just template`, `just upgrade`, `just rotate-api-key`, `just renew-tls`. |
 | `scripts/check-values-lists.sh` | Checks the lists Helm can't merge (see the rules below). |
+| `scripts/check-empty-sections.sh` | Checks no section of a values file is left empty, which would remove the chart's settings under it. |
 | `scripts/require-reachable.sh` | Stops the Deploy workflow early when GitHub can't reach the cluster. |
 | `connectors/example/` | An optional image that installs a Trino connector plugin. |
 | `examples/connector-values.yaml` | The settings that use that image. |
@@ -86,8 +87,8 @@ Walk the person through these in order. Check each one before moving on.
 ## How deploys work
 
 - Deploys are manual: a person runs the Deploy workflow from the Actions tab. Merging to `main` doesn't deploy.
-- The check workflow runs on every pull request and push: the list check, a test render of the chart, and the
-  rules tests. `just test` runs the same checks locally (it needs `helm`, and uses docker for `yq` and `opa`
+- The check workflow runs on every pull request and push: the empty-section and list checks, a test render of
+  the chart, and the rules tests. `just test` runs the same checks locally (it needs `helm`, and uses docker for `yq` and `opa`
   when they aren't installed).
 - `just upgrade` does what the Deploy workflow does, from the person's own machine. It changes the live
   deployment; use it only when GitHub can't reach the cluster, and ask first.
@@ -131,6 +132,8 @@ Walk the person through these in order. Check each one before moving on.
   deploys. Pull requests must never get cluster access.
 - **Explain Kubernetes terms in plain words** the first time they come up (namespace, Secret, pod, ingress,
   values file, kubeconfig).
+- **Don't leave a section empty.** Commenting out everything under a key like `trino:` but not the key itself
+  makes it empty, and Helm then removes all of the chart's settings under it. `just test` catches it.
 - **Keep wording generic** in files you write: "your organization", `example.org`.
 
 ## Moving to passwordless login

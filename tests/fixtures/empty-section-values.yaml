@@ -1,0 +1,5 @@
+# A section whose settings are all commented out: null in YAML.
+ingress:
+  enabled: true
+trino:
+  # catalogs: {}

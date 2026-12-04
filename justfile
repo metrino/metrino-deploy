@@ -39,9 +39,9 @@ default:
 install:
 	./install.sh
 
-# Runs the same checks as the check workflow: the chart's lists in values.yaml and examples/, rendering the
-# chart with your settings, and the tests for your access rules. Uses docker for yq and opa if they aren't
-# installed.
+# Runs the same checks as the check workflow: no empty sections and the chart's list entries in values.yaml and
+# examples/, rendering the chart with your settings, and the tests for your access rules. Uses docker for yq
+# and opa if they aren't installed.
 test:
 	#!/usr/bin/env bash
 	{{prelude}}
@@ -55,15 +55,16 @@ test:
 	  helm pull "$chart" "${version_args[@]}" --untar --untardir .cache/chart
 	fi
 
-	echo "Checking the chart's lists in values.yaml and examples/..."
+	echo "Checking values.yaml and examples/ for empty sections, and for the chart's list entries..."
 	files=(values.yaml)
 	shopt -s nullglob
 	files+=(examples/*.yaml)
+	checks="scripts/check-empty-sections.sh $(printf '%q ' "${files[@]}")"
+	checks+=" && scripts/check-values-lists.sh .cache/chart/metrino/values.yaml $(printf '%q ' "${files[@]}")"
 	if command -v yq >/dev/null; then
-	  scripts/check-values-lists.sh .cache/chart/metrino/values.yaml "${files[@]}"
+	  sh -c "$checks"
 	else
-	  docker run --rm -v "$PWD:/workdir:ro" --entrypoint sh {{yq_image}} \
-	    scripts/check-values-lists.sh .cache/chart/metrino/values.yaml "${files[@]}"
+	  docker run --rm -v "$PWD:/workdir:ro" --entrypoint sh {{yq_image}} -c "$checks"
 	fi
 
 	echo "Rendering the chart with values.yaml and rules/rules.rego..."
