@@ -1,0 +1,80 @@
+# Your deployment's settings for the Metrino Helm chart. A Helm chart is a packaged app for Kubernetes, and
+# this "values file" changes its defaults. Anything not set here keeps the chart's default; the full list is at
+# https://metrino.github.io/metrino/helm.html
+#
+# install.sh fills in the lines that end with "# install.sh: ...". You can change them by hand later, but keep
+# the comment at the end of each, since install.sh finds the lines by it.
+#
+# After a change, run `just test` (or push and let the check workflow run), then run the Deploy workflow from
+# your repo's Actions tab to apply it.
+
+# How people reach Metabase from outside the cluster. An "ingress" routes a web address to an app inside the
+# cluster. It needs an ingress controller on the cluster, and the address's DNS pointed at it; ask whoever
+# manages your cluster if you're not sure. With it off, you can still reach Metabase from your own machine with
+#   kubectl port-forward -n <namespace> service/<app-name>-metabase-service 3000:80
+# and then http://localhost:3000.
+ingress:
+  enabled: false  # install.sh: metabase-ingress-enabled
+  # The web address Metabase is served on, such as metabase.example.org.
+  host: ""  # install.sh: metabase-host
+  # Extra settings for your ingress controller, if it needs any. For example, with cert-manager issuing HTTPS
+  # certificates:
+  #   cert-manager.io/cluster-issuer: letsencrypt
+  annotations: {}
+
+# The web frontend: a site with Metrino's docs for anyone in a Metabase group, and admin pages for
+# Administrators, behind Google sign-in. Off unless you chose it in install.sh. It needs the web-oauth2-proxy
+# Secret, which install.sh creates: https://metrino.github.io/metrino/deployment.html#create-the-web-frontend-s-secret
+web:
+  enabled: false  # install.sh: web-enabled
+  # The web address the site is served on, such as metrino.example.org.
+  host: ""  # install.sh: web-host
+  # Where the site's links to Metabase point: https:// and your Metabase address.
+  metabaseLinkUrl: ""  # install.sh: metabase-link-url
+  # Who may sign in, by email domain. "*" lets any Google account try, but people only see something if
+  # they're in a Metabase group. To allow only your organization's accounts:
+  #   emailDomains: ["example.org"]
+  emailDomains: ["*"]
+
+# Prometheus collects performance numbers from Metabase and Trino, which Administrators see on the web
+# frontend. Off by default; it needs the web frontend to be reachable.
+prometheus:
+  enabled: false
+
+# Trino is the query engine: it connects to your data sources, which it calls "catalogs", and runs Metabase's
+# queries against them.
+trino:
+  # Your data sources go here, one entry per catalog. Each is a Trino catalog file; Trino's docs list a
+  # connector for each kind of database: https://trino.io/docs/current/connector.html
+  #
+  # The Trino chart also adds two built-in test catalogs, tpch and tpcds, with generated sample data. Only
+  # Administrators can read them unless rules/rules.rego says otherwise. To remove them, set them to null here.
+  #
+  # Example: a PostgreSQL database whose password comes from a Kubernetes Secret, so it never goes in this
+  # file. A Secret is how Kubernetes stores passwords and keys. Create it first (it asks for the password
+  # without showing it):
+  #   read -rs PASSWORD && printf '%s' "$PASSWORD" | kubectl create secret generic my-database \
+  #     -n <namespace> --from-file=MY_DATABASE_PASSWORD=/dev/stdin
+  # Then uncomment the lines below. ${ENV:MY_DATABASE_PASSWORD} reads the password from the Secret, which
+  # envFrom hands to Trino.
+  #
+  # catalogs:
+  #   my_database: |-
+  #     connector.name=postgresql
+  #     connection-url=jdbc:postgresql://db.example.org:5432/my_database
+  #     connection-user=metrino_reader
+  #     connection-password=${ENV:MY_DATABASE_PASSWORD}
+  #   tpch: null
+  #   tpcds: null
+  #
+  # envFrom is a list, and Helm replaces lists instead of merging them, so it must repeat the chart's own
+  # entry (trino-internal-secret) or Trino won't start:
+  # envFrom:
+  #   - secretRef:
+  #       name: trino-internal-secret
+  #   - secretRef:
+  #       name: my-database
+  #
+  # The same goes for trino.initContainers.coordinator, trino.coordinator.additionalVolumes and
+  # trino.coordinator.additionalVolumeMounts: if you set them (examples/connector-values.yaml does), they must
+  # repeat the chart's entries exactly. `just test` and the check workflow catch it if they don't.
