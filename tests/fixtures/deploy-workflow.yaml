@@ -1,0 +1,5 @@
+# Stands in for .github/workflows/deploy.yaml until it exists: just its install.sh lines.
+env:
+  RELEASE_NAME: ""  # install.sh: release-name
+  NAMESPACE: ""  # install.sh: namespace
+  METRINO_VERSION: "0.0.0"  # install.sh: metrino-version
