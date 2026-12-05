@@ -27,7 +27,7 @@ jobs:
         with:
           just-version: 1.59.0
 
-      # Uses the METRINO_VERSION in deploy.yaml. yq is already on GitHub's runners; opa runs in docker.
+      # Uses metrino_version from the justfile. yq is already on GitHub's runners; opa runs in docker.
       - run: just test
 
   # The template's own tests: the install script, its helpers and these workflows. Only in the template repo,

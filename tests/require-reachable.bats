@@ -18,13 +18,14 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
-@test "a rejected login points at a new KUBECONFIG secret, not a self-hosted runner" {
+@test "a rejected login points at the login step, not a self-hosted runner" {
   stub_exec kubectl "version" 'echo "error: You must be logged in to the server (Unauthorized)" >&2; exit 1'
   stub_output kubectl "jsonpath={.clusters[0].cluster.server}" "https://203.0.113.10:6443"
   run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"rejected the KUBECONFIG secret's login"* ]]
-  [[ "$output" == *"AGENTS.md"* ]]
+  [[ "$output" == *'rejected the login. Check the "Log in to your cluster" step'* ]]
+  [[ "$output" != *"AGENTS.md"* ]]
+  [[ "$output" != *"KUBECONFIG"* ]]
   [[ "$output" != *"self-hosted runner"* ]]
   [[ "$output" == *"Unauthorized"* ]]
 }
@@ -34,15 +35,17 @@ setup() {
   stub_output kubectl "jsonpath={.clusters[0].cluster.server}" "https://203.0.113.10:6443"
   run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"certificate"*"KUBECONFIG secret"* ]]
+  [[ "$output" == *"certificate"*'"Log in to your cluster" step'* ]]
+  [[ "$output" != *"KUBECONFIG"* ]]
   [[ "$output" != *"self-hosted runner"* ]]
 }
 
-@test "an unreadable kubeconfig says to check the secret" {
+@test "an unreadable kubeconfig says to check the login step" {
   stub_exec kubectl "version" 'echo "error: error loading config file \"/tmp/kubeconfig\": yaml: line 3: mapping values are not allowed in this context" >&2; exit 1'
   run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"couldn't use the KUBECONFIG secret"* ]]
+  [[ "$output" == *"kubectl couldn't read the login"*'"Log in to your cluster" step'* ]]
+  [[ "$output" != *"KUBECONFIG"* ]]
   [[ "$output" != *"self-hosted runner"* ]]
 }
 
