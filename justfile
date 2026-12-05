@@ -36,7 +36,7 @@ fi
 '''
 
 default:
-	@just --list
+	@just --list --unsorted
 
 # Stops, explaining the rule, when a name at the top of this file isn't one Kubernetes accepts.
 _check-names:
@@ -84,9 +84,9 @@ create-web-secret client-id: _check-names
 	echo >&2
 	printf '%s\n' "$secret" | create_web_secret "{{namespace}}" "{{client-id}}"
 
-# Runs the same checks as the check workflow: no empty sections and the chart's list entries in values.yaml and
-# examples/, rendering the chart with your settings, and the tests for your access rules. Uses docker for yq
-# and opa if they aren't installed.
+# Checks for no empty sections and the chart's list entries in values.yaml and examples/, renders the chart with
+# your settings, and runs the tests for your access rules. Uses docker for yq and opa if they aren't installed.
+# Runs the same checks as the check workflow.
 test: _check-names
 	#!/usr/bin/env bash
 	{{prelude}}
@@ -135,35 +135,29 @@ template: _check-names
 	helm template "{{app}}" "$chart" "${version_args[@]}" -n "{{namespace}}" -f values.yaml \
 	  --set-file accessPolicy.rules=rules/rules.rego
 
-# Installs or upgrades Metrino with your settings. This is what the Deploy workflow runs; run from your own
-# machine, it changes the live deployment too.
+# This is what the Deploy workflow runs. Run from your own machine, it changes the live deployment too.
+# Installs or upgrades Metrino with your settings.
 deploy: _check-names
 	#!/usr/bin/env bash
 	{{prelude}}
 	# Trino and Metabase wait forever for these, so check first, and say which setup recipe makes each.
-	missing=()
-	for item in trino-password:create-login-secrets trino-internal-secret:create-shared-secret \
-	  trino-tls:create-tls-secret; do
-	  secret_exists "{{namespace}}" "${item%%:*}" || missing+=("$item")
-	done
-	if [ ${#missing[@]} -gt 0 ]; then
-	  echo "These Secrets aren't in the namespace {{namespace}} yet. Run the setup recipes first:" >&2
-	  for item in "${missing[@]}"; do
-	    echo "  ${item%%:*}: just ${item#*:}" >&2
-	  done
-	  exit 1
-	fi
+	check_deploy_secrets "{{namespace}}" "{{app}}"
 	helm upgrade --install "{{app}}" "$chart" "${version_args[@]}" -n "{{namespace}}" -f values.yaml \
 	  --set-file accessPolicy.rules=rules/rules.rego --wait --timeout 10m
 
-# Creates or replaces the Metabase API key Secret. Asks for the key without showing it. Everything picks up the
-# new key within about a minute, without a restart.
+# Asks for the key without showing it. Everything picks up the new key within about a minute, without a
+# restart.
+# Creates or replaces the Metabase API key Secret.
 rotate-api-key: _check-names
 	#!/usr/bin/env bash
 	{{prelude}}
 	printf 'Metabase API key (hidden): ' >&2
 	read -rs key || true
 	echo >&2
+	if [ -z "$key" ]; then
+	  echo "The API key is empty. Nothing was changed; run it again and paste the key from Metabase." >&2
+	  exit 1
+	fi
 	printf '%s' "$key" | kubectl create secret generic metabase-api-key -n "{{namespace}}" \
 	  --from-file=api-key=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
 

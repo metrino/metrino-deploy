@@ -57,3 +57,12 @@ setup() {
   [[ "$output" == *"Can't reach the cluster at https://10.0.0.5:6443"*"self-hosted runner"* ]]
   [[ "$output" == *"i/o timeout"* ]]
 }
+
+@test "no kubeconfig at all points at the login step, not a self-hosted runner" {
+  stub_exec kubectl "version" 'echo "The connection to the server localhost:8080 was refused - did you specify the right host or port?" >&2; exit 1'
+  run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"\"Log in to your cluster\" step didn't set up a kubeconfig"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"aws eks update-kubeconfig"* ]]
+  [[ "$output" != *"self-hosted runner"* ]]
+}

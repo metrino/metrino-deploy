@@ -135,3 +135,32 @@ setup() {
     grep -E "^ +$recipe( |$).*\[setup, run once\]" <<< "$output" || { echo "not marked: $recipe"; false; }
   done
 }
+
+@test "create_login_secrets stops, saying where to get htpasswd, when it isn't installed" {
+  stub_cluster
+  rm "$STUB_DIR/htpasswd"
+  run create_login_secrets ns
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"htpasswd"*"apache2-utils"* ]] || { echo "$output"; false; }
+  ! grep -q "create secret" "$CALLS"
+}
+
+@test "a failing openssl stops the Secret functions before they create anything" {
+  local fn
+  for fn in create_login_secrets create_shared_secret create_web_secret; do
+    rm -rf "$STUB_DIR" "$BATS_TEST_TMPDIR/stubs"; mkdir -p "$STUB_DIR" "$BATS_TEST_TMPDIR/stubs"; : > "$CALLS"
+    stub_fail openssl "rand"
+    stub_cluster
+    run "$fn" ns my-client-id <<< "CLIENTSECRET"
+    [ "$status" -ne 0 ] || { echo "$fn passed: $output"; false; }
+    ! grep -q "create secret" "$CALLS" || { echo "$fn created a Secret"; false; }
+  done
+}
+
+@test "app names up to 40 characters are accepted, and longer or malformed ones refused" {
+  valid_app_name "a$(printf 'b%.0s' {1..39})"
+  ! valid_app_name "a$(printf 'b%.0s' {1..40})"
+  ! valid_app_name 2bad
+  ! valid_app_name bad-
+  ! valid_app_name ""
+}

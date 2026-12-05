@@ -7,9 +7,11 @@ setup() {
   cd "$REPO"
 }
 
-# The three Secrets the chart needs, as present.
+# The three Secrets the chart needs, as present, with trino-tls made for APP in NS (default metrino, metrino).
 secrets_exist() {
-  local name
+  local app=${1:-metrino} ns=${2:-metrino} name
+  stub_output kubectl "jsonpath={.data.trino" "Q0VSVA=="
+  stub_output openssl "x509" "            X509v3 Subject Alternative Name: "$'\n'"                DNS:$app-trino, DNS:$app-trino.$ns.svc.cluster.local, DNS:localhost"
   for name in trino-password trino-internal-secret trino-tls; do
     stub_output kubectl "get secret $name" "secret/$name"
   done
@@ -25,7 +27,7 @@ secrets_exist() {
 
 @test "changing the names at the top of the justfile changes what's deployed" {
   sed -i 's/^app := .*/app := "data"/; s/^namespace := .*/namespace := "analytics"/' justfile
-  secrets_exist
+  secrets_exist data analytics
   stub_cluster
   run just deploy
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -70,4 +72,51 @@ secrets_exist() {
   run just template
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   grep -q "^helm template metrino oci://ghcr.io/metrino/metrino/charts/metrino --version 0.1.0 -n metrino -f values.yaml" "$CALLS"
+}
+
+@test "just deploy shows kubectl's error, not 'run the setup recipes', when it can't read the Secrets" {
+  stub_exec kubectl "get secret" 'echo "Error from server (Forbidden): secrets \"trino-password\" is forbidden" >&2; exit 1'
+  stub_cluster
+  run just deploy
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Forbidden"* ]]
+  [[ "$output" == *'"Log in to your cluster"'* ]]
+  [[ "$output" != *"Run the setup recipes"* ]]
+  ! grep -q "^helm" "$CALLS"
+}
+
+@test "just deploy stops when trino-tls was made for a different app name" {
+  secrets_exist metrino metrino
+  stub_cluster
+  sed -i 's/^app := .*/app := "data"/' justfile
+  run just deploy
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"trino-tls"*"data-trino.metrino.svc.cluster.local"* ]] || { echo "$output"; false; }
+  [[ "$output" == *"kubectl delete secret trino-tls -n metrino"*"just create-tls-secret"* ]]
+  ! grep -q "^helm" "$CALLS"
+}
+
+@test "just rotate-api-key refuses an empty key and changes nothing" {
+  stub_cluster
+  run bash -c 'echo "" | just rotate-api-key'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"The API key is empty."* ]]
+  ! grep -q "^kubectl" "$CALLS"
+}
+
+@test "just rotate-api-key stores the key without passing it as an argument" {
+  stub_cluster
+  run bash -c 'echo APIKEYVALUE | just rotate-api-key'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q "create secret generic metabase-api-key -n metrino" "$CALLS"
+  ! grep -q APIKEYVALUE "$CALLS"
+}
+
+@test "just lists the setup recipes in the order they're run, each with a whole sentence" {
+  run just
+  [ "$status" -eq 0 ]
+  order=$(grep -oE '^ +create-[a-z-]+' <<< "$output" | tr -d ' ' | tr '\n' ' ')
+  [ "$order" = "create-namespace create-login-secrets create-shared-secret create-tls-secret create-web-secret " ] || { echo "$order"; false; }
+  # A description that starts lowercase is the end of a sentence cut off by just, which shows one line.
+  ! grep -E '# [a-z]' <<< "$output" || { echo "cut-off descriptions above"; false; }
 }

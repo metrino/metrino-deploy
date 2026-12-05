@@ -32,6 +32,68 @@ secret_exists() {
   kubectl get secret "$2" -n "$1" >/dev/null 2>&1
 }
 
+# require_tool NAME: stops, saying how to install NAME, when it isn't installed.
+require_tool() {
+  command -v "$1" >/dev/null && return 0
+  case $1 in
+    htpasswd) echo "htpasswd isn't installed. It's in the apache2-utils package on Debian/Ubuntu (sudo apt install apache2-utils) and httpd-tools on Fedora/RHEL, and already on macOS." >&2 ;;
+    *) echo "$1 isn't installed. Install it and run this again." >&2 ;;
+  esac
+  return 1
+}
+
+# random_secret FILE [BYTES]: writes BYTES (default 24) random bytes, base64-encoded, to FILE, or fails if
+# openssl does.
+random_secret() {
+  local value
+  if ! value=$(openssl rand -base64 "${2:-24}") || [ -z "$value" ]; then
+    echo "openssl couldn't make a password." >&2
+    return 1
+  fi
+  printf '%s' "$value" > "$1"
+}
+
+# check_deploy_secrets NS APP: stops, saying what to do, unless the three Secrets the chart needs are in NS and
+# trino-tls was made for APP in NS. A kubectl error other than "not found" is shown as it is, since the setup
+# recipes can't fix it.
+check_deploy_secrets() {
+  local ns=$1 app=$2 item name error missing=() host text
+  for item in trino-password:create-login-secrets trino-internal-secret:create-shared-secret \
+    trino-tls:create-tls-secret; do
+    name=${item%%:*}
+    if ! error=$(kubectl get secret "$name" -n "$ns" 2>&1 >/dev/null); then
+      case $error in
+        *NotFound* | *"not found"*) missing+=("$item") ;;
+        *)
+          echo "kubectl couldn't check for the $name Secret in the namespace $ns. Check that you're logged in to the right cluster (in the Deploy workflow, the \"Log in to your cluster\" step) with access to that namespace." >&2
+          echo "kubectl said: $error" >&2
+          return 1 ;;
+      esac
+    fi
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "These Secrets aren't in the namespace $ns yet. Run the setup recipes first:" >&2
+    for item in "${missing[@]}"; do
+      echo "  ${item%%:*}: just ${item#*:}" >&2
+    done
+    return 1
+  fi
+  # Metabase and Prometheus check Trino's certificate against its Service's name, which has the app name in it.
+  require_tool openssl || return 1
+  host=$(trino_host "$app").$ns.svc.cluster.local
+  # The certificate's names, as "DNS:a,DNS:b,..." with a comma after each, so a name matches only whole.
+  text=$(kubectl get secret trino-tls -n "$ns" -o 'jsonpath={.data.trino\.crt}') || text=""
+  text=$(printf '%s' "$text" | base64 --decode 2>/dev/null) || text=""
+  text=$(openssl x509 -noout -text 2>/dev/null <<< "$text") || text=""
+  text=$(printf '%s\n' "$text" | tr -d ' ' | tr '\n' ',')
+  if [[ $text != *"DNS:$host,"* ]]; then
+    echo "The trino-tls Secret's certificate doesn't cover $host, so it was made for a different app name or namespace. Replace it:" >&2
+    echo "  kubectl delete secret trino-tls -n $ns" >&2
+    echo "  just create-tls-secret" >&2
+    return 1
+  fi
+}
+
 _skip() {
   echo "  - $1 already exists in $2, skipping."
 }
@@ -53,10 +115,12 @@ create_login_secrets() (
   set -euo pipefail
   local ns=$1 dir
   if secret_exists "$ns" trino-password; then _skip trino-password "$ns"; return 0; fi
+  require_tool openssl || return 1
+  require_tool htpasswd || return 1
   dir=$(umask 077 && mktemp -d)
   trap 'rm -rf "$dir"' EXIT
-  printf '%s' "$(openssl rand -base64 24)" > "$dir/metabase"
-  printf '%s' "$(openssl rand -base64 24)" > "$dir/prometheus"
+  random_secret "$dir/metabase" || return 1
+  random_secret "$dir/prometheus" || return 1
   htpasswd -i -B -C 10 -c "$dir/password.db" metabase < "$dir/metabase" 2>/dev/null
   htpasswd -i -B -C 10 "$dir/password.db" prometheus < "$dir/prometheus" 2>/dev/null
   kubectl create secret generic trino-password -n "$ns" --from-file=metabase="$dir/metabase" \
@@ -69,9 +133,10 @@ create_shared_secret() (
   set -euo pipefail
   local ns=$1 dir
   if secret_exists "$ns" trino-internal-secret; then _skip trino-internal-secret "$ns"; return 0; fi
+  require_tool openssl || return 1
   dir=$(umask 077 && mktemp -d)
   trap 'rm -rf "$dir"' EXIT
-  printf '%s' "$(openssl rand -base64 24)" > "$dir/shared"
+  random_secret "$dir/shared" || return 1
   kubectl create secret generic trino-internal-secret -n "$ns" \
     --from-file=INTERNAL_SHARED_SECRET="$dir/shared" >/dev/null
   echo "  ✓ trino-internal-secret"
@@ -83,6 +148,7 @@ create_tls_secret() (
   set -euo pipefail
   local ns=$1 app=$2 dir host
   if secret_exists "$ns" trino-tls; then _skip trino-tls "$ns"; return 0; fi
+  require_tool openssl || return 1
   dir=$(umask 077 && mktemp -d)
   trap 'rm -rf "$dir"' EXIT
   host=$(trino_host "$app")
@@ -105,9 +171,11 @@ create_web_secret() (
     echo "The client secret is empty. Run it again and paste the secret from the Google Cloud console." >&2
     return 1
   fi
+  require_tool openssl || return 1
   dir=$(umask 077 && mktemp -d)
   trap 'rm -rf "$dir"' EXIT
-  printf '%s' "$(openssl rand -base64 32 | tr -- '+/' '-_')" > "$dir/cookie"
+  random_secret "$dir/cookie" 32 || return 1
+  tr -- '+/' '-_' < "$dir/cookie" > "$dir/cookie.tmp" && mv "$dir/cookie.tmp" "$dir/cookie"
   printf '%s' "$secret" | kubectl create secret generic web-oauth2-proxy -n "$ns" \
     --from-literal=client-id="$client_id" --from-file=client-secret=/dev/stdin \
     --from-file=cookie-secret="$dir/cookie" >/dev/null

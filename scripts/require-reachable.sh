@@ -7,18 +7,22 @@ if error=$(kubectl version --request-timeout=20s 2>&1 >/dev/null); then
   exit 0
 fi
 server=$(kubectl config view --minify -o 'jsonpath={.clusters[0].cluster.server}' 2>/dev/null)
-server=${server:-(no address in the kubeconfig)}
+shown=${server:-(no address in the kubeconfig)}
 
 # "::error::" shows the message as an error on the workflow run's page.
 case $error in
   *Unauthorized* | *orbidden*)
-    echo "::error::The cluster at $server rejected the login. Check the \"Log in to your cluster\" step, and that the identity it logs in as has access to Metrino's namespace." ;;
+    echo "::error::The cluster at $shown rejected the login. Check the \"Log in to your cluster\" step, and that the identity it logs in as has access to Metrino's namespace." ;;
   *x509* | *certificate*)
-    echo "::error::The cluster at $server has a different certificate than the login expects. Check that the \"Log in to your cluster\" step logs in to this cluster." ;;
+    echo "::error::The cluster at $shown has a different certificate than the login expects. Check that the \"Log in to your cluster\" step logs in to this cluster." ;;
   *"error loading config"* | *"yaml:"* | *"json:"* | *"no configuration has been provided"* | *"invalid configuration"*)
     echo "::error::kubectl couldn't read the login. Check that the \"Log in to your cluster\" step sets up a kubeconfig." ;;
   *)
-    echo "::error::Can't reach the cluster at $server from this runner. If its API is private, use a self-hosted runner (see the comment in deploy.yaml)." ;;
+    if [ -z "$server" ]; then
+      echo "::error::The \"Log in to your cluster\" step didn't set up a kubeconfig, so kubectl doesn't know which cluster to use. Most providers need a second step for it after logging in, such as aws eks update-kubeconfig, google-github-actions/get-gke-credentials or azure/aks-set-context."
+    else
+      echo "::error::Can't reach the cluster at $shown from this runner. If its API is private, use a self-hosted runner (see the comment in deploy.yaml)."
+    fi ;;
 esac
 # kubectl's own message, for the details. It holds no secrets.
 echo "kubectl said: $error"

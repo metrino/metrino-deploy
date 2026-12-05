@@ -94,7 +94,8 @@ stub_cluster() {
   stub_output kubectl "jsonpath={.clusters[0].cluster.server}" "https://203.0.113.10:6443"
   stub_output kubectl "jsonpath={.clusters[0].cluster.certificate-authority-data}" "Q0FEQVRB"
   stub_output kubectl "version" $'Client Version: v1.33.1\nKustomize Version: v5.6.0\nServer Version: v1.33.4'
-  stub_fail kubectl "get secret"
+  # shellcheck disable=SC2016 # expanded by the fake kubectl
+  stub_exec kubectl "get secret" 'echo "Error from server (NotFound): secrets \"$3\" not found" >&2; exit 1'
   stub_fail kubectl "get namespace"
   stub_output openssl "rand" "PASSWORDVALUE"
   # openssl req writes the key and certificate files it's given.
