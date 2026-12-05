@@ -2,35 +2,35 @@
 # this "values file" changes its defaults. Anything not set here keeps the chart's default; the full list is at
 # https://metrino.github.io/metrino/helm.html
 #
-# install.sh fills in the lines that end with "# install.sh: ...". You can change them by hand later, but keep
-# the comment at the end of each, since install.sh finds the lines by it.
-#
 # After a change, run `just test` (or push and let the check workflow run), then run the Deploy workflow from
 # your repo's Actions tab to apply it.
 
 # How people reach Metabase from outside the cluster. An "ingress" routes a web address to an app inside the
 # cluster. It needs an ingress controller on the cluster, and the address's DNS pointed at it; ask whoever
 # manages your cluster if you're not sure. With it off, you can still reach Metabase from your own machine with
-#   kubectl port-forward -n <namespace> service/<app-name>-metabase-service 3000:80
-# and then http://localhost:3000.
+#   kubectl port-forward -n <namespace> service/<app>-metabase-service 3000:80
+# and then http://localhost:3000 (<namespace> and <app> are the names at the top of the justfile).
 ingress:
-  enabled: false  # install.sh: metabase-ingress-enabled
+  # Set to true, and set host below, to give Metabase a web address.
+  enabled: false
   # The web address Metabase is served on, such as metabase.example.org.
-  host: ""  # install.sh: metabase-host
+  host: ""
   # Extra settings for your ingress controller, if it needs any. For example, with cert-manager issuing HTTPS
   # certificates:
   #   cert-manager.io/cluster-issuer: letsencrypt
   annotations: {}
 
 # The web frontend: a site with Metrino's docs for anyone in a Metabase group, and admin pages for
-# Administrators, behind Google sign-in. Off unless you chose it in install.sh. It needs the web-oauth2-proxy
-# Secret, which install.sh creates: https://metrino.github.io/metrino/deployment.html#create-the-web-frontend-s-secret
+# Administrators, behind Google sign-in. To turn it on, set enabled to true and fill in host and
+# metabaseLinkUrl, then create its sign-in Secret with `just create-web-secret <client-id>`; the docs explain
+# where the client ID comes from: https://metrino.github.io/metrino/deployment.html#create-the-web-frontend-s-secret
 web:
-  enabled: false  # install.sh: web-enabled
+  enabled: false
   # The web address the site is served on, such as metrino.example.org.
-  host: ""  # install.sh: web-host
-  # Where the site's links to Metabase point: https:// and your Metabase address.
-  metabaseLinkUrl: ""  # install.sh: metabase-link-url
+  host: ""
+  # Where the site's links to Metabase point: https:// and your Metabase address, such as
+  # https://metabase.example.org.
+  metabaseLinkUrl: ""
   # Who may sign in, by email domain. "*" lets any Google account try, but people only see something if
   # they're in a Metabase group. To allow only your organization's accounts:
   #   emailDomains: ["example.org"]
