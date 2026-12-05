@@ -23,7 +23,7 @@ packaged app for Kubernetes). The chart runs:
   `rules/rules.rego`, which says which Metabase groups can read what.
 - **A reverse proxy** in Metabase's pod, which tells Trino which person is running each query, and a **group
   sync**, which copies Metabase's groups to Trino.
-- Optionally, **the web frontend** (docs for users and admin pages, behind Google sign-in) and **Prometheus**
+- Optionally, **the web panel** (docs for users and admin pages, behind Google sign-in) and **Prometheus**
   (performance numbers).
 
 Metrino's docs: https://metrino.github.io/metrino/. The chart's settings:
@@ -69,19 +69,22 @@ Walk the person through these in order. Check each one before moving on.
    https://metrino.github.io/metrino/deployment.html#getting-a-kubeconfig. `kubectl version` should show a
    "Server Version".
 4. **Set the names** at the top of the `justfile` (`app`, `namespace`; the defaults work), and the web
-   addresses in `values.yaml` (`ingress`, and `web` if they want the web frontend).
+   addresses in `values.yaml` (`ingress`, and `web` if they want the web panel).
 5. **Run the setup recipes, once,** asking before each, since they change the cluster: `just create-namespace`,
    `just create-login-secrets`, `just create-shared-secret`, `just create-tls-secret`, and
-   `just create-web-secret <client-id>` if the web frontend is on (the person types the client secret
-   themselves). A recipe run again skips what exists.
+   `just create-web-secret <client-id>` if the web panel is on (the person types the client secret
+   themselves; https://metrino.github.io/metrino/web-panel.html says where the client comes from). A recipe run again skips what exists.
 6. **Set up CI's login to the cluster:** see "CI's login to the cluster" below. Then commit and push.
 7. **DNS and ingress:** the web addresses they chose need DNS records pointing at the cluster's ingress
    controller (the part of the cluster that routes web addresses to apps). Whoever manages the cluster can
    help; `kubectl get ingress -n <namespace>` shows the address once deployed.
 8. **Deploy:** the Actions tab > Deploy > Run workflow. Watch the pods start with
    `kubectl get pods -n <namespace>`; every pod should reach `Running` within a few minutes.
-9. **Create the Metabase API key,** once they've finished Metabase's setup in the browser:
-   https://metrino.github.io/metrino/deployment.html#create-the-metabase-api-key. Then `just rotate-api-key`
+9. **Set up Metabase** in the browser: the first admin account (straight away, since whoever finishes
+   Metabase's setup page first becomes admin), the connection to Trino through the reverse proxy, the API key,
+   Google sign-in if they want it, and the groups and people:
+   https://metrino.github.io/metrino/metabase-setup.html. The API key step:
+   https://metrino.github.io/metrino/metabase-setup.html#create-the-metabase-api-key. Then `just rotate-api-key`
    (or the `kubectl` command in the docs) stores it. Until then, queries through Metabase fail and nobody is in
    any group.
 

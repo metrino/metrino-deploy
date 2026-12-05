@@ -161,7 +161,7 @@ create_tls_secret() (
   echo "  ✓ trino-tls (valid for 825 days)"
 )
 
-# create_web_secret NS CLIENT_ID: the web frontend's Google sign-in Secret. Reads the client secret from stdin.
+# create_web_secret NS CLIENT_ID: the web panel's Google sign-in Secret. Reads the client secret from stdin.
 create_web_secret() (
   set -euo pipefail
   local ns=$1 client_id=$2 dir secret

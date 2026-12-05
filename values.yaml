@@ -20,10 +20,10 @@ ingress:
   #   cert-manager.io/cluster-issuer: letsencrypt
   annotations: {}
 
-# The web frontend: a site with Metrino's docs for anyone in a Metabase group, and admin pages for
+# The web panel: a site with Metrino's docs for anyone in a Metabase group, and admin pages for
 # Administrators, behind Google sign-in. To turn it on, set enabled to true and fill in host and
 # metabaseLinkUrl, then create its sign-in Secret with `just create-web-secret <client-id>`; the docs explain
-# where the client ID comes from: https://metrino.github.io/metrino/deployment.html#create-the-web-frontend-s-secret
+# where the client ID comes from: https://metrino.github.io/metrino/web-panel.html#get-a-google-oauth-client
 web:
   enabled: false
   # The web address the site is served on, such as metrino.example.org.
@@ -37,7 +37,7 @@ web:
   emailDomains: ["*"]
 
 # Prometheus collects performance numbers from Metabase and Trino, which Administrators see on the web
-# frontend. Off by default; it needs the web frontend to be reachable.
+# panel. Off by default; it needs the web panel to be reachable.
 prometheus:
   enabled: false
 

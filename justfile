@@ -75,7 +75,7 @@ create-tls-secret: _check-names
 	{{prelude}}
 	create_tls_secret "{{namespace}}" "{{app}}"
 
-# [setup, run once] Creates the web frontend's Google sign-in Secret. Asks for the client secret, hidden.
+# [setup, run once] Creates the web panel's Google sign-in Secret. Asks for the client secret, hidden.
 create-web-secret client-id: _check-names
 	#!/usr/bin/env bash
 	{{prelude}}

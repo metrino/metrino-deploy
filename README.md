@@ -36,14 +36,15 @@ Metrino on your Kubernetes cluster and keep it running from GitHub.
    just create-shared-secret
    just create-tls-secret
    ```
-   and `just create-web-secret <client-id>` if you turned on the web frontend.
+   and `just create-web-secret <client-id>` if you turned on the web panel.
 5. [Let GitHub log in to your cluster](https://metrino.github.io/metrino/deployment.html#let-github-log-in-to-your-cluster):
    replace the Deploy workflow's "Log in to your cluster" step with your cloud provider's login actions.
 6. Commit and push, then run the Deploy workflow from your repo's **Actions** tab (**Deploy** > **Run
    workflow**).
 
-Then point your web addresses at the cluster, finish Metabase's setup, and
-[create its API key](https://metrino.github.io/metrino/deployment.html#create-the-metabase-api-key).
+Then point your web addresses at the cluster and
+[set up Metabase](https://metrino.github.io/metrino/metabase-setup.html): its first admin account, its
+connection to Trino, the API key, and your people and groups.
 
 ## Requirements
 
