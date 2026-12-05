@@ -43,3 +43,10 @@ step_index() {
   # xargs exits 123 when any grep finds nothing, so check the list of files (and any error) instead.
   [ -z "$output" ] || { echo "Still mentioned in: $output"; false; }
 }
+
+@test "the template-tests job installs just before running the tests, which call it" {
+  check=.github/workflows/check.yaml
+  setup=$(yq '.jobs.template-tests.steps | to_entries | map(select(.value.uses // "" | test("^extractions/setup-just@"))) | .[0].key' "$check")
+  tests=$(yq '.jobs.template-tests.steps | to_entries | map(select(.value.run == "tests/run.sh")) | .[0].key' "$check")
+  [ "$setup" != null ] && [ "$tests" != null ] && [ "$setup" -lt "$tests" ]
+}
