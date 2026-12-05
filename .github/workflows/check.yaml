@@ -30,7 +30,7 @@ jobs:
       # Uses metrino_version from the justfile. yq is already on GitHub's runners; opa runs in docker.
       - run: just test
 
-  # The template's own tests: the install script, its helpers and these workflows. Only in the template repo,
+  # The template's own tests: the setup recipes, the scripts and these workflows. Only in the template repo,
   # since they're about the template rather than your deployment.
   template-tests:
     if: github.repository == 'metrino/metrino-deploy'
@@ -42,7 +42,7 @@ jobs:
         run: tests/run.sh
 
       - name: shellcheck
-        run: shellcheck -x install.sh scripts/*.sh tests/helpers.bash tests/run.sh
+        run: shellcheck -x scripts/*.sh tests/helpers.bash tests/run.sh
 
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color .github/workflows/*.yaml templates/*.yaml

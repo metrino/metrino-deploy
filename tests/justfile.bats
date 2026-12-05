@@ -71,7 +71,3 @@ secrets_exist() {
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   grep -q "^helm template metrino oci://ghcr.io/metrino/metrino/charts/metrino --version 0.1.0 -n metrino -f values.yaml" "$CALLS"
 }
-
-@test "values.yaml has no install.sh marker comments" {
-  ! grep -q "# install.sh:" values.yaml
-}

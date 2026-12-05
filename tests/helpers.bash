@@ -1,11 +1,5 @@
 # Shared setup for the template's own tests. tests/run.sh puts bats and yq on PATH.
 
-# Sources the install script's function library.
-load_lib() {
-  # shellcheck source=scripts/install-lib.sh
-  source "$BATS_TEST_DIRNAME/../scripts/install-lib.sh"
-}
-
 # Sources the setup recipes' function library.
 load_setup_lib() {
   # shellcheck source=scripts/setup-lib.sh
@@ -93,14 +87,13 @@ stub_fail() { _stub_rule "$1" fail "$2" ""; }
 # stub_exec CMD PATTERN CODE: runs CODE (bash, with the arguments in "$@") when the arguments contain PATTERN.
 stub_exec() { _stub_rule "$1" exec "$2" "$3"; }
 
-# The fake tools install.sh needs, with a cluster where nothing exists yet.
+# The fake tools the recipes need, with a cluster where nothing exists yet.
 stub_cluster() {
   stub kubectl; stub helm; stub openssl; stub htpasswd
   stub_output kubectl "config current-context" "my-cluster"
   stub_output kubectl "jsonpath={.clusters[0].cluster.server}" "https://203.0.113.10:6443"
   stub_output kubectl "jsonpath={.clusters[0].cluster.certificate-authority-data}" "Q0FEQVRB"
   stub_output kubectl "version" $'Client Version: v1.33.1\nKustomize Version: v5.6.0\nServer Version: v1.33.4'
-  stub_output kubectl "get secret github-deployer-token" "VE9LRU5WQUxVRQ=="
   stub_fail kubectl "get secret"
   stub_fail kubectl "get namespace"
   stub_output openssl "rand" "PASSWORDVALUE"

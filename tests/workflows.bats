@@ -35,3 +35,11 @@ step_index() {
   ! grep -v '^ *#' "$deploy" | grep -q 'secrets\.'
   ! grep -qE 'RELEASE_NAME|NAMESPACE|METRINO_VERSION' "$deploy"
 }
+
+@test "nothing refers to the removed install script or CI account" {
+  cd "$BATS_TEST_DIRNAME/.."
+  run bash -c "git ls-files -co --exclude-standard | grep -v -e '^tests/workflows.bats$' -e '^\.cache/' \
+    | xargs grep -lE 'install\.sh|install-lib|ci-access|new-ci-kubeconfig|github-deployer|read_marked' || true"
+  # xargs exits 123 when any grep finds nothing, so check the list of files (and any error) instead.
+  [ -z "$output" ] || { echo "Still mentioned in: $output"; false; }
+}

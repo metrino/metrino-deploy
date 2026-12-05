@@ -38,6 +38,6 @@
 }
 
 @test "scripts check out with LF line endings, so they run in WSL from a Windows checkout" {
-  [ "$(git -C "$BATS_TEST_DIRNAME/.." check-attr eol -- install.sh | sed 's/.*: //')" = lf ]
-  [ "$(git -C "$BATS_TEST_DIRNAME/.." check-attr eol -- scripts/install-lib.sh | sed 's/.*: //')" = lf ]
+  [ "$(git -C "$BATS_TEST_DIRNAME/.." check-attr eol -- justfile | sed 's/.*: //')" = lf ]
+  [ "$(git -C "$BATS_TEST_DIRNAME/.." check-attr eol -- scripts/setup-lib.sh | sed 's/.*: //')" = lf ]
 }
