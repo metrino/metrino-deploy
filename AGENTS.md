@@ -48,7 +48,8 @@ workflow.
 | `justfile` | Shortcuts: `just test`, `just template`, `just upgrade`, `just rotate-api-key`, `just renew-tls`. |
 | `scripts/check-values-lists.sh` | Checks the lists Helm can't merge (see the rules below). |
 | `scripts/check-empty-sections.sh` | Checks no section of a values file is left empty, which would remove the chart's settings under it. |
-| `scripts/require-reachable.sh` | Stops the Deploy workflow early when GitHub can't reach the cluster. |
+| `scripts/require-reachable.sh` | Stops the Deploy workflow early, saying why, when it can't use the cluster. |
+| `scripts/new-ci-kubeconfig.sh` | Replaces the Deploy workflow's login, if the `KUBECONFIG` secret leaked or was lost. |
 | `connectors/example/` | An optional image that installs a Trino connector plugin. |
 | `examples/connector-values.yaml` | The settings that use that image. |
 | `templates/build-connector-image.yaml` | Builds the connector images. Kept out of `.github/workflows/` so it never runs unless moved there. |
@@ -103,22 +104,16 @@ Walk the person through these in order. Check each one before moving on.
   lists in `examples/` and any copied into `values.yaml` may need the new chart's entries), then deploy.
 - **Rotate the Metabase API key:** `just rotate-api-key`. **Renew Trino's certificate** (it lasts 825 days):
   `just renew-tls`.
-- **Get a new KUBECONFIG secret** (if it leaked or was deleted): `install.sh` won't run again once installed,
-  so delete the old token and build a new one by hand, after asking:
-
-  ```
-  kubectl delete secret github-deployer-token -n <namespace>
-  source scripts/install-lib.sh && create_ci_access <namespace>
-  (umask 077 && ci_kubeconfig <namespace> > /tmp/ci-kubeconfig) && gh secret set KUBECONFIG < /tmp/ci-kubeconfig
-  rm /tmp/ci-kubeconfig
-  ```
+- **Get a new KUBECONFIG secret** (if it leaked or was deleted): `install.sh` won't run again once installed.
+  After asking, run `scripts/new-ci-kubeconfig.sh <namespace>`. It deletes the old token, which stops the old
+  secret from working, makes a new one and stores it with `gh` (which needs admin rights on the repo).
 
 ## Rules for agents
 
 - **Never commit or print secrets:** kubeconfigs, tokens, passwords, certificates, API keys or OAuth client
   secrets. Pass them to `kubectl` on stdin or from a file, not as command-line arguments. `.gitignore` covers
   the usual file names; check `git status` before committing anyway.
-- **Ask before changing the cluster:** `install.sh`, `just upgrade`, `just rotate-api-key`, `just renew-tls`,
+- **Ask before changing the cluster:** `install.sh`, `scripts/new-ci-kubeconfig.sh`, `just upgrade`, `just rotate-api-key`, `just renew-tls`,
   `helm install/upgrade/uninstall`, and `kubectl create/apply/delete/edit/patch`. Reading (`kubectl get`,
   `describe`, `logs`) is fine.
 - **Keep the chart's entries in the lists Helm can't merge.** Helm replaces lists instead of merging them, so a

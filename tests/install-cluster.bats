@@ -106,7 +106,7 @@ setup() {
   stub_cluster
   run create_ci_access my-ns
   [ "$status" -eq 0 ]
-  grep -q "kubectl apply -f -" "$CALLS"
+  grep -qx "kubectl apply -n my-ns -f -" "$CALLS"
   applied=$(cat "$BATS_TEST_TMPDIR"/stdin.kubectl.*)
   [[ "$applied" == *"name: github-deployer"* ]]
   [[ "$applied" == *"kind: RoleBinding"* ]]
@@ -139,7 +139,41 @@ setup() {
 @test "store_kubeconfig_secret sends the file to gh on stdin" {
   stub gh
   echo "KUBECONFIGBODY" > "$BATS_TEST_TMPDIR/kc"
-  run store_kubeconfig_secret "$BATS_TEST_TMPDIR/kc"
+  run store_kubeconfig_secret "$BATS_TEST_TMPDIR/kc" owner/repo
   [ "$status" -eq 0 ]
-  grep -qx "gh secret set KUBECONFIG" "$CALLS"
+  grep -qx "gh secret set KUBECONFIG --repo owner/repo" "$CALLS"
+}
+
+@test "create_ci_access fails, without a check mark, when it can't read deploy/ci-access.yaml" {
+  stub_cluster
+  INSTALL_ROOT=$BATS_TEST_TMPDIR/nowhere
+  run create_ci_access my-ns
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"✓"* ]]
+}
+
+@test "deploy/ci-access.yaml sets a namespace only on the binding's subject, so delete -f -n <namespace> works" {
+  [ "$(grep -c 'namespace:' "$BATS_TEST_DIRNAME/../deploy/ci-access.yaml")" -eq 1 ]
+  grep -B2 'namespace:' "$BATS_TEST_DIRNAME/../deploy/ci-access.yaml" | grep -q 'kind: ServiceAccount'
+}
+
+@test "new-ci-kubeconfig.sh replaces the token and stores a new KUBECONFIG secret without printing it" {
+  stub_output gh "repo view" "owner/repo"
+  stub_cluster
+  run "$BATS_TEST_DIRNAME/../scripts/new-ci-kubeconfig.sh" my-ns
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -qx "kubectl delete secret github-deployer-token -n my-ns --ignore-not-found" "$CALLS"
+  grep -qx "kubectl apply -n my-ns -f -" "$CALLS"
+  grep -qx "gh secret set KUBECONFIG --repo owner/repo" "$CALLS"
+  [[ "$output" != *TOKENVALUE* ]]
+  [[ "$output" == *"✓ KUBECONFIG secret"* ]]
+}
+
+@test "new-ci-kubeconfig.sh stops when it can't recreate the account" {
+  stub_fail kubectl "apply"
+  stub_output gh "repo view" "owner/repo"
+  stub_cluster
+  run "$BATS_TEST_DIRNAME/../scripts/new-ci-kubeconfig.sh" my-ns
+  [ "$status" -ne 0 ]
+  ! grep -q "gh secret set" "$CALLS"
 }

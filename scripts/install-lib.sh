@@ -195,10 +195,12 @@ create_web_secret() (
   echo "  ✓ web-oauth2-proxy"
 )
 
-# create_ci_access NS: the Deploy workflow's account (deploy/ci-access.yaml), in namespace NS.
+# create_ci_access NS: the Deploy workflow's account (deploy/ci-access.yaml), in namespace NS. The file names a
+# namespace only for the binding's subject, which must match NS.
 create_ci_access() {
-  local ns=$1
-  sed -E "s/^([[:space:]]*namespace:).*/\\1 $ns/" "$INSTALL_ROOT/deploy/ci-access.yaml" | kubectl apply -f - >/dev/null
+  local ns=$1 manifest
+  manifest=$(sed -E "s/^([[:space:]]*namespace:).*/\\1 $ns/" "$INSTALL_ROOT/deploy/ci-access.yaml") || return 1
+  kubectl apply -n "$ns" -f - <<< "$manifest" >/dev/null || return 1
   echo "  ✓ github-deployer"
 }
 
@@ -220,7 +222,7 @@ ci_kubeconfig() {
     echo "  kubectl describe secret github-deployer-token -n $ns" >&2
     return 1
   fi
-  token=$(base64 -d <<< "$token")
+  token=$(base64 --decode <<< "$token")
   cat <<KUBECONFIG
 apiVersion: v1
 kind: Config
@@ -247,7 +249,7 @@ current-context: github-deployer
 KUBECONFIG
 }
 
-# store_kubeconfig_secret FILE: saves FILE as the KUBECONFIG secret in this GitHub repo.
+# store_kubeconfig_secret FILE REPO: saves FILE as the KUBECONFIG secret in the GitHub repo REPO (owner/name).
 store_kubeconfig_secret() {
-  gh secret set KUBECONFIG < "$1" >/dev/null
+  gh secret set KUBECONFIG --repo "$2" < "$1" >/dev/null
 }

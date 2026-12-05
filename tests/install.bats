@@ -184,7 +184,7 @@ To change its settings, edit values.yaml and run the Deploy workflow from the Ac
   [[ "$output" == *"store its kubeconfig as the KUBECONFIG secret in your-github-user/metrino-deploy"* ]]
   [[ "$output" == *"✓ KUBECONFIG secret"* ]]
   [[ "$output" != *TOKENVALUE* ]]
-  grep -qx "gh secret set KUBECONFIG" "$CALLS"
+  grep -qx "gh secret set KUBECONFIG --repo your-github-user/metrino-deploy" "$CALLS"
 }
 
 @test "running out of answers stops instead of taking defaults" {
@@ -192,4 +192,17 @@ To change its settings, edit values.yaml and run the Deploy workflow from the Ac
   install "" ""
   [ "$status" -ne 0 ]
   ! grep -qE "kubectl (create|apply)" "$CALLS"
+}
+
+@test "when gh can't store the secret, shows the kubeconfig instead and finishes" {
+  stub_output gh "api user" "your-github-user"
+  stub_output gh "repo view" "your-github-user/metrino-deploy"
+  stub_fail gh "secret set"
+  stub_cluster
+  install "" "" "" "metabase.example.org" "n" ""
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"couldn't store it"* ]]
+  [[ "$output" == *"Settings > Secrets and variables > Actions > New repository secret"* ]]
+  [ "$(grep -c "token: TOKENVALUE" <<< "$output")" -eq 1 ]
+  [ "$(marker "$WORKFLOW" release-name)" = metrino ]
 }

@@ -17,6 +17,17 @@
 # Needs yq (https://github.com/mikefarah/yq, v4), which GitHub's Ubuntu runners include. `just test` runs it in
 # docker when yq isn't installed, and so does tests/run.sh.
 set -eu
+# Stops with status 2 if yq is missing, isn't mikefarah's v4 (the Python yq answers the same queries
+# differently), or fails, so a broken yq can never make this check pass.
+case $(yq --version 2>&1) in
+  *mikefarah*) ;;
+  *) echo "This check needs mikefarah's yq v4 (https://github.com/mikefarah/yq). Found: $(yq --version 2>&1)" >&2; exit 2 ;;
+esac
+yq_failed() {
+  echo "yq failed on $1, so this check can't tell whether it's right." >&2
+  exit 2
+}
+
 chart_values=$1
 shift
 lists=".trino.initContainers.coordinator .trino.coordinator.additionalVolumes .trino.coordinator.additionalVolumeMounts"
@@ -24,10 +35,14 @@ status=0
 for file in "$@"; do
   for list in $lists; do
     # A file that doesn't set the list keeps the chart's.
-    [ "$(yq "$list | type" "$file")" = "!!seq" ] || continue
-    for name in $(yq "${list}[].name" "$chart_values"); do
+    type=$(yq "$list | type" "$file") || yq_failed "$file"
+    [ "$type" = "!!seq" ] || continue
+    names=$(yq "${list}[].name" "$chart_values") || yq_failed "$chart_values"
+    for name in $names; do
       entry="${list}[] | select(.name == \"$name\") | sort_keys(..)"
-      if [ "$(yq -o=json -I=0 "$entry" "$chart_values")" != "$(yq -o=json -I=0 "$entry" "$file")" ]; then
+      want=$(yq -o=json -I=0 "$entry" "$chart_values") || yq_failed "$chart_values"
+      got=$(yq -o=json -I=0 "$entry" "$file") || yq_failed "$file"
+      if [ "$want" != "$got" ]; then
         echo "$file: the $name entry in $list is missing or differs from the chart's values.yaml"
         status=1
       fi

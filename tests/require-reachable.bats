@@ -17,3 +17,40 @@ setup() {
   run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
   [ "$status" -eq 0 ]
 }
+
+@test "a rejected login points at a new KUBECONFIG secret, not a self-hosted runner" {
+  stub_exec kubectl "version" 'echo "error: You must be logged in to the server (Unauthorized)" >&2; exit 1'
+  stub_output kubectl "jsonpath={.clusters[0].cluster.server}" "https://203.0.113.10:6443"
+  run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"rejected the KUBECONFIG secret's login"* ]]
+  [[ "$output" == *"AGENTS.md"* ]]
+  [[ "$output" != *"self-hosted runner"* ]]
+  [[ "$output" == *"Unauthorized"* ]]
+}
+
+@test "a certificate mismatch says so" {
+  stub_exec kubectl "version" 'echo "Unable to connect to the server: tls: failed to verify certificate: x509: certificate signed by unknown authority" >&2; exit 1'
+  stub_output kubectl "jsonpath={.clusters[0].cluster.server}" "https://203.0.113.10:6443"
+  run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"certificate"*"KUBECONFIG secret"* ]]
+  [[ "$output" != *"self-hosted runner"* ]]
+}
+
+@test "an unreadable kubeconfig says to check the secret" {
+  stub_exec kubectl "version" 'echo "error: error loading config file \"/tmp/kubeconfig\": yaml: line 3: mapping values are not allowed in this context" >&2; exit 1'
+  run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"couldn't use the KUBECONFIG secret"* ]]
+  [[ "$output" != *"self-hosted runner"* ]]
+}
+
+@test "a timeout points at the self-hosted runner option" {
+  stub_exec kubectl "version" 'echo "Unable to connect to the server: dial tcp 10.0.0.5:6443: i/o timeout" >&2; exit 1'
+  stub_output kubectl "jsonpath={.clusters[0].cluster.server}" "https://10.0.0.5:6443"
+  run "$BATS_TEST_DIRNAME/../scripts/require-reachable.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Can't reach the cluster at https://10.0.0.5:6443"*"self-hosted runner"* ]]
+  [[ "$output" == *"i/o timeout"* ]]
+}

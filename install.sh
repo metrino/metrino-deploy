@@ -238,10 +238,18 @@ fi
 create_ci_access "$namespace"
 
 (umask 077 && ci_kubeconfig "$namespace" > "$work/kubeconfig")
+stored=no
 if [ -n "$github_repo" ]; then
-  store_kubeconfig_secret "$work/kubeconfig"
-  echo "  ✓ KUBECONFIG secret"
-else
+  if store_kubeconfig_secret "$work/kubeconfig" "$github_repo"; then
+    stored=yes
+    echo "  ✓ KUBECONFIG secret"
+  else
+    # Storing a repo secret needs admin rights on the repo, which an organization's repo may not give you.
+    echo "  ! gh couldn't store it in $github_repo (you may need admin rights on the repo). Ask a repo admin to"
+    echo "    add it, or add it yourself if you can."
+  fi
+fi
+if [ "$stored" = no ]; then
   echo "  ! Add this kubeconfig to GitHub yourself, as a secret named KUBECONFIG, in your repo's"
   echo "    Settings > Secrets and variables > Actions > New repository secret"
   echo "    It's a password for your cluster: don't commit it, or save or share it anywhere else."
