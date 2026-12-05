@@ -6,6 +6,19 @@ load_lib() {
   source "$BATS_TEST_DIRNAME/../scripts/install-lib.sh"
 }
 
+# Sources the setup recipes' function library.
+load_setup_lib() {
+  # shellcheck source=scripts/setup-lib.sh
+  source "$BATS_TEST_DIRNAME/../scripts/setup-lib.sh"
+}
+
+# A copy of the repo's tracked files in $REPO, for running just recipes against fake commands.
+copy_repo() {
+  REPO=$BATS_TEST_TMPDIR/repo
+  mkdir -p "$REPO"
+  (cd "$BATS_TEST_DIRNAME/.." && git ls-files -co --exclude-standard | grep -v '^\.cache/' | tar -cf - -T -) | tar -xf - -C "$REPO"
+}
+
 # Replaces PATH with fake commands (from the stub functions below) plus only the basic tools the scripts use,
 # so a real kubectl, helm, gh or htpasswd on this machine is never run. Every fake command logs its arguments
 # to $CALLS, one line per call.
@@ -16,7 +29,7 @@ use_stubs() {
   : > "$CALLS"
   local tool
   for tool in bash sh env cat sed grep awk cut tr head tail wc sort uniq mktemp rm mkdir chmod mv cp ls \
-    sleep date dirname basename base64 tee printf; do
+    sleep date dirname basename base64 tee printf just; do
     if command -v "$tool" >/dev/null && [ -x "$(command -v "$tool")" ]; then
       ln -sf "$(command -v "$tool")" "$BATS_TEST_TMPDIR/sys/$tool"
     fi

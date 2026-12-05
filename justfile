@@ -32,8 +32,54 @@ require_names() {
 yq_image := "mikefarah/yq:4.44.3"
 opa_image := "openpolicyagent/opa:1.21.2-static"
 
+# Your deployment's names. Set them once, before running the setup recipes below. Changing them after the first
+# deploy installs a second copy of Metrino instead of renaming the first.
+# app names Metrino's parts in the cluster: lowercase letters, digits and hyphens, at most 40 characters.
+app := "metrino"
+# The namespace: a separate area of the cluster that holds all of Metrino's parts.
+namespace := "metrino"
+
 default:
 	@just --list
+
+# Loaded by the setup recipes.
+setup_prelude := '''
+set -euo pipefail
+source scripts/setup-lib.sh
+'''
+
+# [setup, run once] Creates the namespace set at the top of this file.
+create-namespace:
+	#!/usr/bin/env bash
+	{{setup_prelude}}
+	create_namespace "{{namespace}}"
+
+# [setup, run once] Creates trino-password: the passwords Metabase and Prometheus use to connect to Trino.
+create-login-secrets:
+	#!/usr/bin/env bash
+	{{setup_prelude}}
+	create_login_secrets "{{namespace}}"
+
+# [setup, run once] Creates trino-internal-secret, which Trino's nodes use to trust each other.
+create-shared-secret:
+	#!/usr/bin/env bash
+	{{setup_prelude}}
+	create_shared_secret "{{namespace}}"
+
+# [setup, run once] Creates trino-tls, Trino's HTTPS certificate (lasts 825 days; see renew-tls).
+create-tls-secret:
+	#!/usr/bin/env bash
+	{{setup_prelude}}
+	create_tls_secret "{{namespace}}" "{{app}}"
+
+# [setup, run once] Creates the web frontend's Google sign-in Secret. Asks for the client secret, hidden.
+create-web-secret client-id:
+	#!/usr/bin/env bash
+	{{setup_prelude}}
+	printf 'Google client secret (hidden): ' >&2
+	read -rs secret || true
+	echo >&2
+	printf '%s\n' "$secret" | create_web_secret "{{namespace}}" "{{client-id}}"
 
 # First-time setup: creates the namespace, Secrets and CI access, and fills in your settings.
 install:
